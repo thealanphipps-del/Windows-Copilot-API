@@ -1,0 +1,58 @@
+name: Server regression tests
+run-name: Server tests for ${{ inputs.revision || github.sha }}
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit SHA to test (defaults to the selected ref)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Python 3.12 / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      TEST_SHA: ${{ inputs.revision || github.sha }}
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+    steps:
+      - name: Check out the requested revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TEST_SHA }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify the checked-out commit
+        shell: python
+        run: |
+          import os
+          import subprocess
+
+          actual = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          if actual != os.environ["TEST_SHA"]:
+              raise SystemExit(f"Unexpected checkout: {actual}")
+          print(f"Testing commit {actual}")
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt "pytest>=8,<10"
+
+      - name: Run offline server tests
+        run: python -m pytest tests -v --strict-markers
